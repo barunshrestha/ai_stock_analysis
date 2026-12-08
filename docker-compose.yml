@@ -43,6 +43,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3002,http://127.0.0.1:3002}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+      FMP_API_KEY: ${FMP_API_KEY:-}
       CLERK_ISSUER: ${CLERK_ISSUER:-}
       CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:-http://localhost:3002,http://127.0.0.1:3002}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}

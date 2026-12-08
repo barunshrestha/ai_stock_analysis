@@ -37,6 +37,7 @@ TTL_NEWS_CALENDAR = 60 * 60
 TTL_MARKET_CONTEXT = 5 * 60
 TTL_OPTIONS_CHAIN = 60
 TTL_OPTIONS_MONITOR = 60
+TTL_INSIDERS = 15 * 60
 
 def _csv_env(name: str, default: str = "") -> list[str]:
     return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
@@ -55,6 +56,9 @@ AI_RATE_LIMIT_PER_HOUR = int(os.getenv("AI_RATE_LIMIT_PER_HOUR", "30"))
 # Gemini (Issue #6 Wall Street–style research memo)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+
+# Financial Modeling Prep (Issue #44 insider trading). Server-side only; never send to the browser.
+FMP_API_KEY = os.getenv("FMP_API_KEY", "")
 
 # Pre-trade analysis thresholds
 PRETRADE_DTE_GOOD_MIN = int(os.getenv("PRETRADE_DTE_GOOD_MIN", "30"))
