@@ -226,7 +226,9 @@ def expiration_allowed(
     filters: ScanFilters,
     as_of: date,
 ) -> bool:
-    """Classic drops calls that live through earnings. Pre-earnings keeps only those."""
+    """Classic drops calls that live through an upcoming earnings date. Pre-earnings keeps only those."""
+    if earnings_date is not None and earnings_date < as_of:
+        earnings_date = None
     if mode == CLASSIC:
         if earnings_date is None:
             return True
@@ -408,6 +410,9 @@ def scan_calls(
 
     ref = as_of or date.today()
     earnings_date = _parse_earnings_date(options_chain_service.get_upcoming_events(symbol))
+    # A past report is not an upcoming event. Classic still scans today's chain.
+    if earnings_date is not None and earnings_date < ref:
+        earnings_date = None
     if mode == PRE_EARNINGS and earnings_date is None:
         raise ValueError("Yahoo has no earnings date for this ticker.")
 

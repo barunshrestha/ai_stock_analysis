@@ -540,6 +540,38 @@ export interface NewsItem {
   symbols: string[];
 }
 
+export interface InsiderTrade {
+  id: string;
+  symbol: string;
+  reporting_name: string;
+  owner_type: string | null;
+  side: "buy" | "sell";
+  shares: number;
+  price: number | null;
+  value: number | null;
+  transaction_date: string | null;
+  filing_date: string | null;
+  filing_url: string | null;
+  security_name: string | null;
+}
+
+export interface InsiderStockRollup {
+  symbol: string;
+  trade_count: number;
+  shares: number;
+  value: number | null;
+  latest_transaction_date: string | null;
+}
+
+export interface InsiderLatest {
+  page: number;
+  limit: number;
+  has_more: boolean;
+  trades: InsiderTrade[];
+  bought: InsiderStockRollup[];
+  sold: InsiderStockRollup[];
+}
+
 export interface EconomicEvent {
   id: string;
   date: string;
@@ -1081,6 +1113,8 @@ export const api = {
     ),
   newsPortfolio: () =>
     request<{ symbols: string[]; items: NewsItem[] }>(`/api/news/portfolio`),
+  insidersLatest: (page = 0, limit = 100) =>
+    request<InsiderLatest>(`/api/insiders/latest?page=${page}&limit=${limit}`),
   newsCalendar: (days = 7) =>
     request<{
       days: number;

@@ -1,6 +1,6 @@
 """Covered-call math, earnings modes, and relative score. No live Yahoo calls."""
 
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
 import pytest
@@ -98,6 +98,36 @@ def test_classic_drops_expiration_on_the_earnings_date():
     )
     assert dropped == []
     assert len(kept) == 1
+
+
+def test_next_earnings_date_skips_the_report_that_already_happened():
+    info = {
+        "earningsTimestamp": datetime(2026, 10, 21, 16).timestamp(),
+        "earningsTimestampStart": datetime(2027, 1, 27, 16).timestamp(),
+        "earningsDate": None,
+    }
+    calendar = {"Earnings Date": [date(2027, 1, 27)]}
+    found = options_chain_service.upcoming_earnings_date(info, calendar, date(2026, 12, 10))
+    assert found == date(2027, 1, 27)
+    past_only = {"earningsTimestamp": datetime(2026, 10, 21, 16).timestamp()}
+    assert options_chain_service.upcoming_earnings_date(past_only, None, date(2026, 12, 10)) is None
+
+
+def test_classic_scans_when_the_only_earnings_date_is_already_past(monkeypatch):
+    hist = pd.DataFrame({"Close": [100.0]})
+    monkeypatch.setattr(stock_service, "get_history", lambda *_a, **_k: hist)
+    monkeypatch.setattr(
+        options_chain_service,
+        "get_upcoming_events",
+        lambda _symbol: {"earnings_date": "2025-10-21"},
+    )
+    monkeypatch.setattr(options_chain_service, "get_expirations", lambda _symbol: ["2026-02-01"])
+    monkeypatch.setattr(options_chain_service, "get_calls_chain", lambda *_a, **_k: _chain())
+
+    assert expiration_allowed("classic", BEFORE, 22, date(2025, 10, 21), _filters(), AS_OF) is True
+    result = scan_calls("TEST", _filters(min_score=0), "classic", as_of=AS_OF)
+    assert result["earnings_date"] is None
+    assert [row["strike"] for row in result["contracts"]] == [103]
 
 
 def test_classic_keeps_the_chain_when_earnings_are_missing():

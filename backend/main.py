@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import CORS_ORIGINS
 from backend.json_response import SafeJSONResponse
-from backend.routers import admin, ai, automation, dca, news, options, portfolio, search, stocks
+from backend.routers import admin, ai, automation, dca, insiders, news, options, portfolio, search, stocks
 
 app = FastAPI(
     default_response_class=SafeJSONResponse,
@@ -34,6 +34,7 @@ app.add_middleware(
 )
 
 app.include_router(news.router)
+app.include_router(insiders.router)
 app.include_router(search.router)
 app.include_router(stocks.router)
 app.include_router(portfolio.router)

@@ -6,6 +6,7 @@ import {
   LineChart,
   PiggyBank,
   Settings2,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -23,6 +24,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { title: "Stocks", href: "/stocks", icon: CandlestickChart, matchPrefix: "/stocks", mobile: true, requiresAuth: false },
+  { title: "Insiders", href: "/insiders", icon: Users, matchPrefix: "/insiders", mobile: false, requiresAuth: false },
   { title: "Portfolio", href: "/portfolio", icon: Briefcase, matchPrefix: "/portfolio", mobile: true, requiresAuth: true },
   { title: "DCA", href: "/dca", icon: PiggyBank, matchPrefix: "/dca", mobile: true, requiresAuth: true },
   { title: "Options", href: "/options", icon: LineChart, matchPrefix: "/options", mobile: true, requiresAuth: true },

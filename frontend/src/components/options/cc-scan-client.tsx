@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -43,7 +43,7 @@ const DEFAULT_INPUTS: FilterInputs = {
 };
 
 const TICKER_EXPLANATION =
-  "The one stock to scan. One call contract covers 100 shares. Yahoo is queried only when you choose Rescan.";
+  "The one stock to scan. One call contract covers 100 shares. Moving a filter slider scans this ticker. Rescan runs the same scan again.";
 
 const MODE_EXPLANATION =
   "Classic keeps calls that expire before the next earnings report. If Yahoo has no earnings date, every expiration in the window stays. Pre-earnings keeps a call only when the report falls on or before expiration and the report itself is inside the days window. Switching mode fills this choice only. It does not fetch new quotes.";
@@ -52,14 +52,20 @@ const FIELDS: {
   key: keyof CcScanFilters;
   label: string;
   unit: string;
-  step: string;
+  min: number;
+  max: number;
+  step: number;
+  decimals: number;
   explanation: string;
 }[] = [
   {
     key: "min_annualized_return_pct",
     label: "Min annualized return",
     unit: "%",
-    step: "0.1",
+    min: 0,
+    max: 80,
+    step: 1,
+    decimals: 0,
     explanation:
       "Calls whose annualized return is below this percent are dropped. Annualized return is the max profit if called, divided by the stock price times 100, then scaled by 365 divided by the days left. The balanced default is 8%.",
   },
@@ -67,7 +73,10 @@ const FIELDS: {
     key: "delta_min",
     label: "Min delta",
     unit: "delta",
-    step: "0.01",
+    min: 0,
+    max: 1,
+    step: 0.01,
+    decimals: 2,
     explanation:
       "The lowest accepted call delta, from 0 to 1. A smaller delta is farther above the stock and more likely to expire worthless. Delta is a model estimate, not an exchange greek. It must be less than or equal to the maximum.",
   },
@@ -75,7 +84,10 @@ const FIELDS: {
     key: "delta_max",
     label: "Max delta",
     unit: "delta",
-    step: "0.01",
+    min: 0,
+    max: 1,
+    step: 0.01,
+    decimals: 2,
     explanation:
       "The highest accepted call delta. A larger delta sits closer to the stock and is more likely to be called away.",
   },
@@ -83,7 +95,10 @@ const FIELDS: {
     key: "min_otm_pct",
     label: "Min strike distance",
     unit: "% above spot",
-    step: "0.1",
+    min: 0,
+    max: 30,
+    step: 0.5,
+    decimals: 1,
     explanation:
       "How far above the current stock price the strike must sit. A call closer than this percent is dropped.",
   },
@@ -91,7 +106,10 @@ const FIELDS: {
     key: "max_otm_pct",
     label: "Max strike distance",
     unit: "% above spot",
-    step: "0.1",
+    min: 0,
+    max: 30,
+    step: 0.5,
+    decimals: 1,
     explanation:
       "The farthest strike still included, as a percent above the stock. It must be at least the minimum.",
   },
@@ -99,7 +117,10 @@ const FIELDS: {
     key: "min_dte",
     label: "Min days to expiration",
     unit: "days",
-    step: "1",
+    min: 0,
+    max: 180,
+    step: 1,
+    decimals: 0,
     explanation:
       "The soonest expiration included, in whole calendar days. In pre-earnings mode the earnings date's own days must also sit in this window.",
   },
@@ -107,7 +128,10 @@ const FIELDS: {
     key: "max_dte",
     label: "Max days to expiration",
     unit: "days",
-    step: "1",
+    min: 0,
+    max: 180,
+    step: 1,
+    decimals: 0,
     explanation:
       "The latest expiration included, in whole calendar days. It must be at least the minimum.",
   },
@@ -115,7 +139,10 @@ const FIELDS: {
     key: "min_iv_pct",
     label: "Min implied volatility",
     unit: "%",
-    step: "1",
+    min: 0,
+    max: 200,
+    step: 1,
+    decimals: 0,
     explanation:
       "Calls whose implied volatility is below this percent are dropped. Every starting profile uses 40%.",
   },
@@ -123,7 +150,10 @@ const FIELDS: {
     key: "min_open_interest",
     label: "Min open interest",
     unit: "contracts",
-    step: "1",
+    min: 0,
+    max: 10000,
+    step: 50,
+    decimals: 0,
     explanation:
       "Calls with fewer open contracts than this whole number are dropped. A higher number usually means an easier fill.",
   },
@@ -131,7 +161,10 @@ const FIELDS: {
     key: "min_downside_protection_pct",
     label: "Min downside protection",
     unit: "%",
-    step: "0.1",
+    min: 0,
+    max: 20,
+    step: 0.5,
+    decimals: 1,
     explanation:
       "The bid divided by the stock price, as a percent. This is how far the stock can fall before the premium is used up. Calls under this percent are dropped.",
   },
@@ -139,11 +172,45 @@ const FIELDS: {
     key: "min_score",
     label: "Min composite score",
     unit: "points",
-    step: "1",
+    min: 0,
+    max: 100,
+    step: 1,
+    decimals: 0,
     explanation:
       "Calls scoring below this 0–100 rank are hidden when a higher-scoring call is in the same scan. A single match scores 100. 30 points are liquidity, 25 are annualized return, 25 are the chance of keeping the premium, and 20 are implied volatility.",
   },
 ];
+
+const RANGE_PAIRS: [keyof CcScanFilters, keyof CcScanFilters][] = [
+  ["delta_min", "delta_max"],
+  ["min_otm_pct", "max_otm_pct"],
+  ["min_dte", "max_dte"],
+];
+
+function fieldByKey(key: keyof CcScanFilters) {
+  const field = FIELDS.find((item) => item.key === key);
+  if (!field) throw new Error(`Unknown filter ${key}`);
+  return field;
+}
+
+function snapSlider(key: keyof CcScanFilters, raw: number) {
+  const field = fieldByKey(key);
+  const clamped = Math.min(field.max, Math.max(field.min, raw));
+  const steps = Math.round((clamped - field.min) / field.step);
+  const snapped = Math.min(field.max, field.min + steps * field.step);
+  return field.decimals === 0 ? String(Math.round(snapped)) : snapped.toFixed(field.decimals);
+}
+
+function applySlider(current: FilterInputs, key: keyof CcScanFilters, raw: string): FilterInputs {
+  const next: FilterInputs = { ...current, [key]: snapSlider(key, Number(raw)) };
+  for (const [lowKey, highKey] of RANGE_PAIRS) {
+    if (key !== lowKey && key !== highKey) continue;
+    if (Number(next[lowKey]) <= Number(next[highKey])) continue;
+    if (key === lowKey) next[highKey] = next[lowKey];
+    else next[lowKey] = next[highKey];
+  }
+  return next;
+}
 
 const RESULT_COLUMNS: { label: string; explanation: string }[] = [
   { label: "Symbol", explanation: "The stock this call is written on. One scan covers a single symbol." },
@@ -357,6 +424,15 @@ export function CcScanClient() {
   const [profileName, setProfileName] = useState("");
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
 
+  const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scanGeneration = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (scanTimer.current) clearTimeout(scanTimer.current);
+    };
+  }, []);
+
   const recentQ = useQuery({
     queryKey: ["cc-scans"],
     queryFn: () => api.ccScans(),
@@ -468,21 +544,44 @@ export function CcScanClient() {
   };
 
   const scanMut = useMutation({
-    mutationFn: () =>
-      api.ccScan({ ticker: ticker.trim().toUpperCase(), mode, filters: toFilters(inputs) }),
-    onSuccess: (data) => {
-      setResult(data);
-      setSavedQuote(false);
-      setFieldErrors({});
-      void queryClient.invalidateQueries({ queryKey: ["cc-scans"] });
-    },
+    mutationFn: (body: { ticker: string; mode: CcScanMode; filters: CcScanFilters }) => api.ccScan(body),
   });
 
-  const rescan = () => {
-    const errors = validate(ticker, inputs);
+  const runScan = (nextTicker: string, nextMode: CcScanMode, nextInputs: FilterInputs) => {
+    const errors = validate(nextTicker, nextInputs);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
-    scanMut.mutate();
+    const generation = ++scanGeneration.current;
+    scanMut.mutate(
+      {
+        ticker: nextTicker.trim().toUpperCase(),
+        mode: nextMode,
+        filters: toFilters(nextInputs),
+      },
+      {
+        onSuccess: (data) => {
+          if (generation !== scanGeneration.current) return;
+          setResult(data);
+          setSavedQuote(false);
+          setFieldErrors({});
+          void queryClient.invalidateQueries({ queryKey: ["cc-scans"] });
+        },
+      },
+    );
+  };
+
+  const rescan = () => {
+    if (scanTimer.current) clearTimeout(scanTimer.current);
+    runScan(ticker, mode, inputs);
+  };
+
+  const moveSlider = (key: keyof CcScanFilters, raw: string) => {
+    const next = applySlider(inputs, key, raw);
+    setInputs(next);
+    setFieldErrors({});
+    if (scanTimer.current) clearTimeout(scanTimer.current);
+    // One drag fires many input events. Scan once the thumb pauses.
+    scanTimer.current = setTimeout(() => runScan(ticker, mode, next), 400);
   };
 
   const restore = (scan: CcScanResult) => {
@@ -493,10 +592,6 @@ export function CcScanClient() {
     setSavedQuote(true);
     setFieldErrors({});
     scanMut.reset();
-  };
-
-  const setField = (key: keyof CcScanFilters, value: string) => {
-    setInputs((prev) => ({ ...prev, [key]: value }));
   };
 
   return (
@@ -632,22 +727,26 @@ export function CcScanClient() {
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {FIELDS.map((field) => (
-              <div key={field.key} className="space-y-1 text-sm">
-                <ExplainTitle
-                  label={field.label}
-                  unit={field.unit}
-                  explanation={field.explanation}
-                  className="text-muted-foreground"
-                />
-                <Input
-                  type="number"
-                  inputMode="decimal"
+              <div key={field.key} className="space-y-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <ExplainTitle
+                    label={field.label}
+                    unit={field.unit}
+                    explanation={field.explanation}
+                    className="text-muted-foreground"
+                  />
+                  <span className="font-mono text-xs tabular-nums">{inputs[field.key]}</span>
+                </div>
+                <input
+                  type="range"
+                  min={field.min}
+                  max={field.max}
                   step={field.step}
-                  min={0}
-                  value={inputs[field.key]}
+                  value={Number(inputs[field.key])}
                   aria-label={`${field.label} (${field.unit})`}
                   aria-invalid={Boolean(fieldErrors[field.key])}
-                  onChange={(e) => setField(field.key, e.target.value)}
+                  className="h-2 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
+                  onChange={(e) => moveSlider(field.key, e.target.value)}
                 />
                 {fieldErrors[field.key] && (
                   <p className="text-xs text-destructive">{fieldErrors[field.key]}</p>
@@ -670,7 +769,7 @@ export function CcScanClient() {
       {scanMut.isPending && <Skeleton className="h-40 w-full" />}
 
       {!scanMut.isPending && !result && !scanMut.isError && (
-        <p className="text-sm text-muted-foreground">Enter a ticker and choose Rescan.</p>
+        <p className="text-sm text-muted-foreground">Enter a ticker, then move a filter. The scan runs when the slider pauses.</p>
       )}
 
       {result && !scanMut.isPending && (
