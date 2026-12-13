@@ -247,10 +247,14 @@ def get_fundamental_health(symbol: str) -> dict:
 
 
 def _parse_event_date(raw) -> date | None:
-    if raw is None:
+    if raw is None or (isinstance(raw, float) and pd.isna(raw)):
         return None
     if isinstance(raw, (list, tuple)) and raw:
         raw = raw[0]
+    if isinstance(raw, datetime):
+        return raw.date()
+    if isinstance(raw, date):
+        return raw
     if hasattr(raw, "date"):
         try:
             return raw.date() if callable(getattr(raw, "date", None)) else raw
@@ -263,34 +267,70 @@ def _parse_event_date(raw) -> date | None:
     return None
 
 
+def _collect_dates(raw) -> list[date]:
+    """Flatten Yahoo's date fields. A list can hold both the last report and the next one."""
+    if raw is None or (isinstance(raw, float) and pd.isna(raw)):
+        return []
+    if isinstance(raw, (list, tuple, set)):
+        found: list[date] = []
+        for item in raw:
+            found.extend(_collect_dates(item))
+        return found
+    if hasattr(raw, "tolist") and not isinstance(raw, (str, bytes)):
+        try:
+            return _collect_dates(raw.tolist())
+        except Exception:
+            pass
+    parsed = _parse_event_date(raw)
+    return [parsed] if parsed else []
+
+
+def _dates_from_calendar(calendar, label: str) -> list[date]:
+    if calendar is None:
+        return []
+    if isinstance(calendar, pd.DataFrame):
+        if calendar.empty or label not in calendar.index:
+            return []
+        return _collect_dates(calendar.loc[label])
+    if isinstance(calendar, dict):
+        return _collect_dates(calendar.get(label))
+    return []
+
+
+def _soonest_on_or_after(dates: list[date], today: date) -> date | None:
+    upcoming = [item for item in dates if item >= today]
+    return min(upcoming) if upcoming else None
+
+
+def upcoming_earnings_date(info: dict, calendar, today: date) -> date | None:
+    """The next earnings date. Yahoo's earningsTimestamp is often the report that already happened."""
+    dates: list[date] = []
+    for key in ("earningsTimestampStart", "earningsTimestampEnd", "earningsTimestamp", "earningsDate"):
+        dates.extend(_collect_dates(info.get(key)))
+    dates.extend(_dates_from_calendar(calendar, "Earnings Date"))
+    return _soonest_on_or_after(dates, today)
+
+
+def upcoming_ex_dividend_date(info: dict, calendar, today: date) -> date | None:
+    dates = _collect_dates(info.get("exDividendDate"))
+    dates.extend(_dates_from_calendar(calendar, "Ex-Dividend Date"))
+    return _soonest_on_or_after(dates, today)
+
+
 def get_upcoming_events(symbol: str, horizon_days: int = 45) -> dict:
     symbol = symbol.upper()
     info = stock_service.get_info(symbol)
     today = date.today()
     horizon = today.toordinal() + horizon_days
-
-    earnings_date = _parse_event_date(info.get("earningsTimestamp") or info.get("earningsDate"))
-    ex_div_date = _parse_event_date(info.get("exDividendDate"))
-
+    calendar = None
     try:
         ticker = get_ticker(symbol)
-        cal = with_retry(lambda: ticker.calendar, attempts=2)
-        if cal is not None and not (isinstance(cal, pd.DataFrame) and cal.empty):
-            if isinstance(cal, pd.DataFrame):
-                if "Earnings Date" in cal.index:
-                    val = cal.loc["Earnings Date"]
-                    if hasattr(val, "iloc"):
-                        earnings_date = earnings_date or _parse_event_date(val.iloc[0])
-                    else:
-                        earnings_date = earnings_date or _parse_event_date(val)
-                if "Ex-Dividend Date" in cal.index:
-                    val = cal.loc["Ex-Dividend Date"]
-                    if hasattr(val, "iloc"):
-                        ex_div_date = ex_div_date or _parse_event_date(val.iloc[0])
-                    else:
-                        ex_div_date = ex_div_date or _parse_event_date(val)
+        calendar = with_retry(lambda: ticker.calendar, attempts=2)
     except Exception:
-        pass
+        calendar = None
+
+    earnings_date = upcoming_earnings_date(info, calendar, today)
+    ex_div_date = upcoming_ex_dividend_date(info, calendar, today)
 
     def _within(d: date | None) -> bool:
         return d is not None and today <= d <= date.fromordinal(horizon)

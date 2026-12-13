@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -40,20 +40,26 @@ const DEFAULT_INPUTS: FilterInputs = {
 };
 
 const TICKER_EXPLANATION =
-  "The one stock to scan. Yahoo is queried only when you choose Rescan. Changing a filter does not fetch new quotes.";
+  "The one stock to scan. One put contract covers 100 shares. Moving a filter slider scans this ticker. Rescan runs the same scan again.";
 
 const FIELDS: {
   key: keyof CspScanFilters;
   label: string;
   unit: string;
-  step: string;
+  min: number;
+  max: number;
+  step: number;
+  decimals: number;
   explanation: string;
 }[] = [
   {
     key: "min_bid",
     label: "Min live bid",
     unit: "$ per share",
-    step: "0.01",
+    min: 0,
+    max: 20,
+    step: 0.01,
+    decimals: 2,
     explanation:
       "Puts whose delayed Yahoo bid is below this amount per share are dropped, including a bid of zero. The scan treats that bid as the credit you would collect. The default is $0.40.",
   },
@@ -61,7 +67,10 @@ const FIELDS: {
     key: "min_open_interest",
     label: "Min open interest",
     unit: "contracts",
-    step: "1",
+    min: 0,
+    max: 10000,
+    step: 50,
+    decimals: 0,
     explanation:
       "Puts with fewer open contracts than this whole number are dropped. A higher number usually means an easier fill. The default is 500. Open interest also feeds the score: the 20 liquidity points are full at 2,000 contracts.",
   },
@@ -69,7 +78,10 @@ const FIELDS: {
     key: "delta_min",
     label: "Min delta",
     unit: "delta",
-    step: "0.01",
+    min: 0,
+    max: 1,
+    step: 0.01,
+    decimals: 2,
     explanation:
       "The lowest accepted put delta, shown as a positive number from 0 to 1. A smaller delta is farther below the stock and less likely to be assigned. Delta is a model estimate, not an exchange greek. The default is 0.12, and it must be less than or equal to the maximum.",
   },
@@ -77,7 +89,10 @@ const FIELDS: {
     key: "delta_max",
     label: "Max delta",
     unit: "delta",
-    step: "0.01",
+    min: 0,
+    max: 1,
+    step: 0.01,
+    decimals: 2,
     explanation:
       "The highest accepted put delta. A larger delta sits closer to the stock price and is more likely to be assigned. The default is 0.25.",
   },
@@ -85,7 +100,10 @@ const FIELDS: {
     key: "min_iv_pct",
     label: "Min implied volatility",
     unit: "%",
-    step: "1",
+    min: 0,
+    max: 200,
+    step: 1,
+    decimals: 0,
     explanation:
       "Puts whose implied volatility is below this percent are dropped. Higher implied volatility means a richer premium for selling the put. The default is 25%. The score's 20 volatility points are full at 50% or above.",
   },
@@ -93,7 +111,10 @@ const FIELDS: {
     key: "min_otm_pct",
     label: "Strike distance",
     unit: "% below spot",
-    step: "0.1",
+    min: 0,
+    max: 30,
+    step: 0.1,
+    decimals: 1,
     explanation:
       "How far below the current stock price the strike must sit. A put closer than this percent is dropped. The default is 3%. The score's 20 distance points are full at 15% or more below the stock.",
   },
@@ -101,7 +122,10 @@ const FIELDS: {
     key: "min_score",
     label: "Min composite score",
     unit: "points",
-    step: "1",
+    min: 0,
+    max: 100,
+    step: 1,
+    decimals: 0,
     explanation:
       "Puts scoring below this 0–100 rank are hidden. Up to 40 points come from annualized return, 20 from implied volatility above your minimum, 20 from open interest above your minimum, and 20 from extra distance below the stock. The default is 40.",
   },
@@ -109,7 +133,10 @@ const FIELDS: {
     key: "min_dte",
     label: "Min days to expiration",
     unit: "days",
-    step: "1",
+    min: 0,
+    max: 180,
+    step: 1,
+    decimals: 0,
     explanation:
       "The soonest expiration included, in whole calendar days. Contracts that expire sooner are left out. The default is 21, and it must be less than or equal to the maximum.",
   },
@@ -117,11 +144,44 @@ const FIELDS: {
     key: "max_dte",
     label: "Max days to expiration",
     unit: "days",
-    step: "1",
+    min: 0,
+    max: 180,
+    step: 1,
+    decimals: 0,
     explanation:
       "The latest expiration included, in whole calendar days. The scan stops here so Yahoo is not asked for every listed expiration. The default is 45.",
   },
 ];
+
+const RANGE_PAIRS: [keyof CspScanFilters, keyof CspScanFilters][] = [
+  ["delta_min", "delta_max"],
+  ["min_dte", "max_dte"],
+];
+
+function fieldByKey(key: keyof CspScanFilters) {
+  const field = FIELDS.find((item) => item.key === key);
+  if (!field) throw new Error(`Unknown filter ${key}`);
+  return field;
+}
+
+function snapSlider(key: keyof CspScanFilters, raw: number) {
+  const field = fieldByKey(key);
+  const clamped = Math.min(field.max, Math.max(field.min, raw));
+  const steps = Math.round((clamped - field.min) / field.step);
+  const snapped = Math.min(field.max, field.min + steps * field.step);
+  return field.decimals === 0 ? String(Math.round(snapped)) : snapped.toFixed(field.decimals);
+}
+
+function applySlider(current: FilterInputs, key: keyof CspScanFilters, raw: string): FilterInputs {
+  const next: FilterInputs = { ...current, [key]: snapSlider(key, Number(raw)) };
+  for (const [lowKey, highKey] of RANGE_PAIRS) {
+    if (key !== lowKey && key !== highKey) continue;
+    if (Number(next[lowKey]) <= Number(next[highKey])) continue;
+    if (key === lowKey) next[highKey] = next[lowKey];
+    else next[lowKey] = next[highKey];
+  }
+  return next;
+}
 
 function filtersToInputs(filters: CspScanFilters): FilterInputs {
   return {
@@ -364,6 +424,15 @@ export function CspScanClient() {
   const [profileName, setProfileName] = useState("");
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
 
+  const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scanGeneration = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (scanTimer.current) clearTimeout(scanTimer.current);
+    };
+  }, []);
+
   const recentQ = useQuery({
     queryKey: ["csp-scans"],
     queryFn: () => api.cspScans(),
@@ -471,33 +540,51 @@ export function CspScanClient() {
   };
 
   const scanMut = useMutation({
-    mutationFn: () => api.cspScan({ ticker: ticker.trim().toUpperCase(), ...toFilters(inputs) }),
-    onSuccess: (data) => {
-      setResult(data);
-      setSavedQuote(false);
-      setFieldErrors({});
-      void queryClient.invalidateQueries({ queryKey: ["csp-scans"] });
-    },
+    mutationFn: (body: { ticker: string } & CspScanFilters) => api.cspScan(body),
   });
 
-  const rescan = () => {
-    const errors = validate(ticker, inputs);
+  const runScan = (nextTicker: string, nextInputs: FilterInputs) => {
+    const errors = validate(nextTicker, nextInputs);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
-    scanMut.mutate();
+    const generation = ++scanGeneration.current;
+    scanMut.mutate(
+      { ticker: nextTicker.trim().toUpperCase(), ...toFilters(nextInputs) },
+      {
+        onSuccess: (data) => {
+          if (generation !== scanGeneration.current) return;
+          setResult(data);
+          setSavedQuote(false);
+          setFieldErrors({});
+          void queryClient.invalidateQueries({ queryKey: ["csp-scans"] });
+        },
+      },
+    );
+  };
+
+  const rescan = () => {
+    if (scanTimer.current) clearTimeout(scanTimer.current);
+    runScan(ticker, inputs);
+  };
+
+  const moveSlider = (key: keyof CspScanFilters, raw: string) => {
+    const next = applySlider(inputs, key, raw);
+    setInputs(next);
+    setFieldErrors({});
+    if (scanTimer.current) clearTimeout(scanTimer.current);
+    // One drag fires many input events. Scan once the thumb pauses.
+    scanTimer.current = setTimeout(() => runScan(ticker, next), 400);
   };
 
   const restore = (scan: CspScanResult) => {
+    if (scanTimer.current) clearTimeout(scanTimer.current);
+    scanGeneration.current += 1;
     setTicker(scan.ticker);
     setInputs(filtersToInputs(scan.filters));
     setResult(scan);
     setSavedQuote(true);
     setFieldErrors({});
     scanMut.reset();
-  };
-
-  const setField = (key: keyof CspScanFilters, value: string) => {
-    setInputs((prev) => ({ ...prev, [key]: value }));
   };
 
   return (
@@ -618,22 +705,26 @@ export function CspScanClient() {
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {FIELDS.map((field) => (
-              <div key={field.key} className="space-y-1 text-sm">
-                <ExplainTitle
-                  label={field.label}
-                  unit={field.unit}
-                  explanation={field.explanation}
-                  className="text-muted-foreground"
-                />
-                <Input
-                  type="number"
-                  inputMode="decimal"
+              <div key={field.key} className="space-y-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <ExplainTitle
+                    label={field.label}
+                    unit={field.unit}
+                    explanation={field.explanation}
+                    className="text-muted-foreground"
+                  />
+                  <span className="font-mono text-xs tabular-nums">{inputs[field.key]}</span>
+                </div>
+                <input
+                  type="range"
+                  min={field.min}
+                  max={field.max}
                   step={field.step}
-                  min={0}
-                  value={inputs[field.key]}
+                  value={Number(inputs[field.key])}
                   aria-label={`${field.label} (${field.unit})`}
                   aria-invalid={Boolean(fieldErrors[field.key])}
-                  onChange={(e) => setField(field.key, e.target.value)}
+                  className="h-2 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
+                  onChange={(e) => moveSlider(field.key, e.target.value)}
                 />
                 {fieldErrors[field.key] && (
                   <p className="text-xs text-destructive">{fieldErrors[field.key]}</p>
@@ -656,7 +747,7 @@ export function CspScanClient() {
       {scanMut.isPending && <Skeleton className="h-40 w-full" />}
 
       {!scanMut.isPending && !result && !scanMut.isError && (
-        <p className="text-sm text-muted-foreground">Enter a ticker and choose Rescan.</p>
+        <p className="text-sm text-muted-foreground">Enter a ticker, then move a filter. The scan runs when the slider pauses.</p>
       )}
 
       {result && !scanMut.isPending && (
