@@ -56,7 +56,8 @@ const TAB_COLUMNS: Record<string, MetricCol[]> = {
     { key: "daily_change_pct", label: "1D %", fmt: "signedPct" },
     { key: "weekly_change_pct", label: "1W %", fmt: "signedPct" },
     { key: "monthly_change_pct", label: "1M %", fmt: "signedPct" },
-    { key: "yearly_change_pct", label: "1Y %", fmt: "signedPct" },
+    { key: "week_52_high", label: "52W High", fmt: "price" },
+    { key: "week_52_low", label: "52W Low", fmt: "price" },
     { key: "volatility_annual_pct", label: "Volatility", fmt: "pct" },
   ],
   valuation: [
