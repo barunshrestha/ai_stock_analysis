@@ -71,7 +71,10 @@ export function OptionsJournalClient() {
             <Link href="/options/calls">Scan calls</Link>
           </Button>
           <Button variant="outline" asChild>
-            <Link href="/options/rolls">Roll analyzer</Link>
+            <Link href="/options/put-rolls">Put rolls</Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href="/options/rolls">Call rolls</Link>
           </Button>
           <Button asChild>
             <Link href="/options/new">

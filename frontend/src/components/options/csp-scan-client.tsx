@@ -11,6 +11,7 @@ import {
   type CspScanFilters,
   type CspScanResult,
 } from "@/lib/api";
+import { ExplainTitle } from "@/components/options/explain-title";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -333,35 +334,6 @@ const RESULT_COLUMNS: { label: string; explanation: string }[] = [
       "A 0–100 rank against the other puts in this scan, highest first. 30 points are liquidity (open interest and bid-ask tightness), 25 are annualized return, 25 are probability of profit from delta, and 20 are implied volatility. A single match scores 100. Puts under your minimum score are hidden when a higher-scoring put is in the same scan.",
   },
 ];
-
-function ExplainTitle({
-  label,
-  unit,
-  explanation,
-  className,
-}: {
-  label: string;
-  unit?: string;
-  explanation: string;
-  className?: string;
-}) {
-  return (
-    <Popover>
-      <PopoverTrigger
-        type="button"
-        className={`cursor-pointer text-left underline decoration-dotted underline-offset-4 hover:text-foreground ${className ?? ""}`}
-        aria-label={`${label} explanation`}
-      >
-        {label}
-        {unit && <span className="text-xs"> ({unit})</span>}
-      </PopoverTrigger>
-      <PopoverContent>
-        <p className="font-medium">{label}</p>
-        <p className="mt-1 text-muted-foreground">{explanation}</p>
-      </PopoverContent>
-    </Popover>
-  );
-}
 
 function ResultColumnHeader({ label, explanation }: { label: string; explanation: string }) {
   return (

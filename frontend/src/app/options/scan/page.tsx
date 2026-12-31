@@ -15,11 +15,16 @@ export default function CspScanPage() {
           Back to journal
         </Link>
       </Button>
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Cash secured put scanner</h1>
-        <p className="text-sm text-muted-foreground">
-          Scan one stock for put contracts that match your risk filters.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Cash secured put scanner</h1>
+          <p className="text-sm text-muted-foreground">
+            Scan one stock for put contracts that match your risk filters.
+          </p>
+        </div>
+        <Button variant="outline" asChild>
+          <Link href="/options/put-rolls">Roll analyzer</Link>
+        </Button>
       </div>
       <CspScanClient />
     </div>
