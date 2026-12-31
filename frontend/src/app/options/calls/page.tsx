@@ -15,11 +15,16 @@ export default function CoveredCallPage() {
           Back to journal
         </Link>
       </Button>
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Covered call screener</h1>
-        <p className="text-sm text-muted-foreground">
-          Scan one stock for a covered call on 100 shares.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Covered call screener</h1>
+          <p className="text-sm text-muted-foreground">
+            Scan one stock for a covered call on 100 shares.
+          </p>
+        </div>
+        <Button variant="outline" asChild>
+          <Link href="/options/rolls">Roll analyzer</Link>
+        </Button>
       </div>
       <CcScanClient />
     </div>
