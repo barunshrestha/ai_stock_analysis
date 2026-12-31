@@ -2,7 +2,7 @@ import os
 import pandas as pd
 import json
 
-from sqlalchemy import create_engine, Column, String, Float, DateTime, Integer, Text, UniqueConstraint, ForeignKey
+from sqlalchemy import create_engine, Column, String, Float, DateTime, Integer, Text, UniqueConstraint, ForeignKey, Boolean
 from sqlalchemy.orm import relationship
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
@@ -317,6 +317,73 @@ class CcRollProfile(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class CspAccountCash(Base):
+    """Cash in a brokerage account. `cash_available` excludes cash already securing open puts."""
+    __tablename__ = 'csp_account_cash'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(64), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    account_id = Column(Integer, ForeignKey('cc_accounts.id', ondelete='CASCADE'), nullable=False, unique=True)
+    cash_available = Column(Float, nullable=False, default=0.0)
+    account_value = Column(Float)
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CspRollChain(Base):
+    """One short put and every put it was rolled into."""
+    __tablename__ = 'csp_roll_chains'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(64), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    account_id = Column(Integer, ForeignKey('cc_accounts.id', ondelete='CASCADE'), nullable=False, index=True)
+    wants_to_own = Column(Boolean, nullable=False, default=True)
+    max_purchase_price = Column(Float)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CspChainLink(Base):
+    """Ties a journal trade to its place in a put roll chain. Fees are total dollars."""
+    __tablename__ = 'csp_chain_links'
+    __table_args__ = (UniqueConstraint('chain_id', 'sequence', name='uq_csp_link_chain_sequence'),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    chain_id = Column(Integer, ForeignKey('csp_roll_chains.id', ondelete='CASCADE'), nullable=False, index=True)
+    trade_id = Column(Integer, ForeignKey('options_trades.id', ondelete='CASCADE'), nullable=False, unique=True)
+    sequence = Column(Integer, nullable=False, default=0)
+    previous_link_id = Column(Integer, ForeignKey('csp_chain_links.id', ondelete='SET NULL'))
+    roll_kind = Column(String(20))
+    open_fees = Column(Float, nullable=False, default=0.0)
+    close_fees = Column(Float, nullable=False, default=0.0)
+
+
+class CspReviewAlert(Base):
+    """A put review alert, stored once per trade and trigger."""
+    __tablename__ = 'csp_review_alerts'
+    __table_args__ = (UniqueConstraint('trade_id', 'trigger', name='uq_csp_alert_trade_trigger'),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(64), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    trade_id = Column(Integer, ForeignKey('options_trades.id', ondelete='CASCADE'), nullable=False)
+    trigger = Column(String(30), nullable=False)
+    label = Column(String(60), nullable=False)
+    reason = Column(Text, nullable=False)
+    first_seen_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    dismissed_at = Column(DateTime)
+
+
+class CspRollProfile(Base):
+    """Named put roll filter set owned by one user."""
+    __tablename__ = 'csp_roll_profiles'
+    __table_args__ = (UniqueConstraint('user_id', 'name', name='uq_csp_roll_profile_user_name'),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(64), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = Column(String(40), nullable=False)
+    filters_json = Column(Text, nullable=False, default='{}')
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class RollGuardError(ValueError):
     """A journal change would break a linked covered-call position."""
 
@@ -438,6 +505,10 @@ class DatabaseManager:
         'cc_roll_chains',
         'cc_review_alerts',
         'cc_roll_profiles',
+        'csp_account_cash',
+        'csp_roll_chains',
+        'csp_review_alerts',
+        'csp_roll_profiles',
     )
 
     def _migrate_user_ownership(self):
@@ -1401,6 +1472,8 @@ class DatabaseManager:
                 return None
             from backend.services.cc_roll_store import guard_trade_update
             guard_trade_update(session, trade, trade_data, legs)
+            from backend.services import csp_roll_store
+            csp_roll_store.guard_trade_update(session, trade, trade_data, legs)
             for key, val in trade_data.items():
                 setattr(trade, key, val)
             trade.updated_at = datetime.utcnow()
@@ -1448,6 +1521,8 @@ class DatabaseManager:
                 return False
             from backend.services.cc_roll_store import guard_trade_delete
             guard_trade_delete(session, trade)
+            from backend.services import csp_roll_store
+            csp_roll_store.guard_trade_delete(session, trade)
             session.delete(trade)
             session.commit()
             return True

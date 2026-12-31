@@ -13,6 +13,7 @@ import { CloseTradeDialog } from "@/components/options/close-trade-dialog";
 import { CcMonitorPanel } from "@/components/options/cc-monitor-panel";
 import { CspMonitorPanel } from "@/components/options/csp-monitor-panel";
 import { DeleteTradeDialog } from "@/components/options/delete-trade-dialog";
+import { TradeRollPanel as PutTradeRollPanel } from "@/components/options/put-rolls/trade-roll-panel";
 import { TradeRollPanel } from "@/components/options/rolls/trade-roll-panel";
 import { STRATEGY_LABELS } from "@/components/options/constants";
 
@@ -87,6 +88,10 @@ export function TradeDetailClient({ id }: { id: number }) {
 
       <AdvisoryPanel trade={trade} />
 
+      {trade.status === "open" &&
+        (trade.strategy_type === "cash_secured_put" || trade.strategy_type === "short_put") && (
+          <PutTradeRollPanel tradeId={trade.id} />
+        )}
       {trade.status === "open" &&
         (trade.strategy_type === "cash_secured_put" || trade.strategy_type === "short_put") && (
           <CspMonitorPanel

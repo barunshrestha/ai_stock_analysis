@@ -171,6 +171,19 @@ def _abs_delta(row: pd.Series, spot: float, tte_years: float, iv_pct: float | No
     return abs(options_chain_service.estimate_put_delta(strike, spot, tte_years, iv))
 
 
+def put_delta(row: pd.Series, spot: float, dte: int, rate: float | None = None) -> float | None:
+    """Absolute delta for one put row, shared with the roll analyzer. A failed estimate is None."""
+    iv_pct = _iv_pct(row.get("impliedVolatility"))
+    tte_years = max(dte, 1) / 365.0
+    has_delta = "delta" in row.index and row.get("delta") is not None and not pd.isna(row.get("delta"))
+    if has_delta or rate is None or iv_pct is None:
+        value = _abs_delta(row, spot, tte_years, iv_pct)
+    else:
+        strike = float(row.get("strike") or 0)
+        value = abs(options_chain_service.estimate_put_delta(strike, spot, tte_years, _iv_decimal(iv_pct), rate))
+    return value if value is not None and value > 0 else None
+
+
 def contract_math(bid: float, strike: float, spot: float, dte: int) -> dict | None:
     """Return row math, or None when capital at risk is not positive."""
     premium = bid * 100
