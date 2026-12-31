@@ -238,6 +238,89 @@ class CcRiskProfile(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class CcAccount(Base):
+    """Brokerage account that holds shares behind covered calls."""
+    __tablename__ = 'cc_accounts'
+    __table_args__ = (UniqueConstraint('user_id', 'name', name='uq_cc_account_user_name'),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(64), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    account_type = Column(String(20), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CcHolding(Base):
+    """Shares of one symbol in one account. Coverage is checked against this row."""
+    __tablename__ = 'cc_holdings'
+    __table_args__ = (UniqueConstraint('account_id', 'symbol', name='uq_cc_holding_account_symbol'),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(64), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    account_id = Column(Integer, ForeignKey('cc_accounts.id', ondelete='CASCADE'), nullable=False)
+    symbol = Column(String(10), nullable=False)
+    shares_owned = Column(Float, nullable=False)
+    cost_basis = Column(Float, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class CcRollChain(Base):
+    """One covered call and every call it was rolled into."""
+    __tablename__ = 'cc_roll_chains'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(64), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    holding_id = Column(Integer, ForeignKey('cc_holdings.id', ondelete='CASCADE'), nullable=False, index=True)
+    goal = Column(String(20), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CcChainLink(Base):
+    """Ties a journal trade to its place in a roll chain. Fees are total dollars."""
+    __tablename__ = 'cc_chain_links'
+    __table_args__ = (UniqueConstraint('chain_id', 'sequence', name='uq_cc_link_chain_sequence'),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    chain_id = Column(Integer, ForeignKey('cc_roll_chains.id', ondelete='CASCADE'), nullable=False, index=True)
+    trade_id = Column(Integer, ForeignKey('options_trades.id', ondelete='CASCADE'), nullable=False, unique=True)
+    sequence = Column(Integer, nullable=False, default=0)
+    previous_link_id = Column(Integer, ForeignKey('cc_chain_links.id', ondelete='SET NULL'))
+    open_fees = Column(Float, nullable=False, default=0.0)
+    close_fees = Column(Float, nullable=False, default=0.0)
+
+
+class CcReviewAlert(Base):
+    """A review alert, stored once per trade and trigger."""
+    __tablename__ = 'cc_review_alerts'
+    __table_args__ = (UniqueConstraint('trade_id', 'trigger', name='uq_cc_alert_trade_trigger'),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(64), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    trade_id = Column(Integer, ForeignKey('options_trades.id', ondelete='CASCADE'), nullable=False)
+    trigger = Column(String(30), nullable=False)
+    label = Column(String(60), nullable=False)
+    reason = Column(Text, nullable=False)
+    first_seen_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    dismissed_at = Column(DateTime)
+
+
+class CcRollProfile(Base):
+    """Named roll filter set owned by one user."""
+    __tablename__ = 'cc_roll_profiles'
+    __table_args__ = (UniqueConstraint('user_id', 'name', name='uq_cc_roll_profile_user_name'),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(64), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = Column(String(40), nullable=False)
+    filters_json = Column(Text, nullable=False, default='{}')
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class RollGuardError(ValueError):
+    """A journal change would break a linked covered-call position."""
+
+
 class TickerAnalysisNote(Base):
     """User analysis notes keyed by ticker + note type (e.g. liquidity)."""
     __tablename__ = 'ticker_analysis_notes'
@@ -350,6 +433,11 @@ class DatabaseManager:
         'csp_risk_profiles',
         'cc_scans',
         'cc_risk_profiles',
+        'cc_accounts',
+        'cc_holdings',
+        'cc_roll_chains',
+        'cc_review_alerts',
+        'cc_roll_profiles',
     )
 
     def _migrate_user_ownership(self):
@@ -1311,6 +1399,8 @@ class DatabaseManager:
                 return None
             if trade.status != 'open':
                 return None
+            from backend.services.cc_roll_store import guard_trade_update
+            guard_trade_update(session, trade, trade_data, legs)
             for key, val in trade_data.items():
                 setattr(trade, key, val)
             trade.updated_at = datetime.utcnow()
@@ -1321,6 +1411,9 @@ class DatabaseManager:
             session.commit()
             session.refresh(trade)
             return self._options_trade_to_dict(trade, session)
+        except RollGuardError:
+            session.rollback()
+            raise
         except Exception as e:
             session.rollback()
             logger.error(f"Error updating options trade {trade_id}: {e}")
@@ -1353,9 +1446,14 @@ class DatabaseManager:
             trade = self._owned_trade_query(session, user_id, trade_id).first()
             if not trade:
                 return False
+            from backend.services.cc_roll_store import guard_trade_delete
+            guard_trade_delete(session, trade)
             session.delete(trade)
             session.commit()
             return True
+        except RollGuardError:
+            session.rollback()
+            raise
         except Exception as e:
             session.rollback()
             logger.error(f"Error deleting options trade {trade_id}: {e}")

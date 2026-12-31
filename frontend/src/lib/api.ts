@@ -47,7 +47,7 @@ async function throwIfNotOk(res: Response): Promise<void> {
   throw new ApiError(res.status, detail);
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await authorizedFetch(path, {
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },

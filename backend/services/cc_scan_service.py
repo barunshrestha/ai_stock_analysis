@@ -193,6 +193,11 @@ def _call_delta(row: pd.Series, spot: float, tte_years: float, iv_pct: float | N
     return value if value > 0 else None
 
 
+def call_delta(row: pd.Series, spot: float, dte: int) -> float | None:
+    """Delta for one call row, shared with the roll analyzer."""
+    return _call_delta(row, spot, max(dte, 1) / 365.0, _iv_pct(row.get("impliedVolatility")))
+
+
 def contract_math(bid: float, strike: float, spot: float, dte: int) -> dict | None:
     """Return row math, or None when the inputs cannot price one covered call."""
     if bid <= 0 or strike <= 0 or spot <= 0 or dte <= 0:

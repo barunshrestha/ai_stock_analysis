@@ -70,6 +70,9 @@ export function OptionsJournalClient() {
           <Button variant="outline" asChild>
             <Link href="/options/calls">Scan calls</Link>
           </Button>
+          <Button variant="outline" asChild>
+            <Link href="/options/rolls">Roll analyzer</Link>
+          </Button>
           <Button asChild>
             <Link href="/options/new">
               <Plus className="mr-1 size-4" />

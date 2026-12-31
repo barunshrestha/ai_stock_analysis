@@ -13,6 +13,7 @@ import { CloseTradeDialog } from "@/components/options/close-trade-dialog";
 import { CcMonitorPanel } from "@/components/options/cc-monitor-panel";
 import { CspMonitorPanel } from "@/components/options/csp-monitor-panel";
 import { DeleteTradeDialog } from "@/components/options/delete-trade-dialog";
+import { TradeRollPanel } from "@/components/options/rolls/trade-roll-panel";
 import { STRATEGY_LABELS } from "@/components/options/constants";
 
 export function TradeDetailClient({ id }: { id: number }) {
@@ -94,6 +95,9 @@ export function TradeDetailClient({ id }: { id: number }) {
             onCloseAlert={(price) => setPrefillClosePrice(String(price))}
           />
         )}
+      {trade.status === "open" && trade.strategy_type === "covered_call" && (
+        <TradeRollPanel tradeId={trade.id} />
+      )}
       {trade.status === "open" && trade.strategy_type === "covered_call" && (
         <CcMonitorPanel
           tradeId={trade.id}

@@ -69,6 +69,12 @@ def get_calls_chain(symbol: str, expiration: str) -> pd.DataFrame:
     return with_retry(_fetch, attempts=2)
 
 
+@ttl_cache(TTL_OPTIONS_CHAIN)
+def get_calls_chain_cached(symbol: str, expiration: str) -> pd.DataFrame:
+    """Cached call chain for callers that re-filter the same expirations. Do not mutate the result."""
+    return get_calls_chain(symbol, expiration)
+
+
 def pick_expiration_in_dte_window(
     symbol: str,
     min_dte: int = CSP_DTE_MIN,

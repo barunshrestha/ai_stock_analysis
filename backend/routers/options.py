@@ -469,7 +469,10 @@ def update_trade(
     )
     trade_row, leg_rows = options_metrics_service.trade_to_db_payload(merged, metrics, advisory)
     trade_row.pop("status", None)
-    updated = db.update_options_trade(user.id, trade_id, trade_row, leg_rows)
+    try:
+        updated = db.update_options_trade(user.id, trade_id, trade_row, leg_rows)
+    except ValueError as exc:  # RollGuardError from a linked covered call
+        raise HTTPException(status_code=422, detail=str(exc))
     if not updated:
         raise HTTPException(status_code=500, detail="Failed to update trade.")
     return updated
@@ -510,6 +513,10 @@ def close_trade(
 
 @router.delete("/trades/{trade_id}")
 def delete_trade(trade_id: int, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    if not db.delete_options_trade(user.id, trade_id):
+    try:
+        deleted = db.delete_options_trade(user.id, trade_id)
+    except ValueError as exc:  # RollGuardError from a roll chain
+        raise HTTPException(status_code=409, detail=str(exc))
+    if not deleted:
         raise HTTPException(status_code=404, detail="Trade not found.")
     return {"deleted": True, "id": trade_id}
